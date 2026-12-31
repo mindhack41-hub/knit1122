@@ -72,19 +72,22 @@ body.printing #labelsPrint{display:block}
 .lbl{border:1px dashed #999;padding:6px;text-align:center;font-size:11px;background:#fff}
 .svgbox svg{width:100%;height:auto}
 .dg td{background:#e5efeb;font-weight:bold;color:#164b3b}
+#pop{display:none;position:fixed;inset:0;background:#0009;z-index:90;align-items:center;justify-content:center;padding:12px}
+.popbox{background:#fff;border-radius:14px;padding:16px;max-width:min(760px,94vw);max-height:90vh;overflow:auto}
+.pd{display:inline-block;min-width:150px;margin:4px;padding:6px 8px;background:#f2f6f4;border-radius:8px;vertical-align:top}
+.pd small{display:block;color:#64746f}
 textarea{width:100%;min-height:90px;padding:8px;border-radius:8px;border:1px solid #d8e2de;font-size:12px}
 </style>
 </head>
 <body>
 
-<div id="setup" style="display:none;position:fixed;inset:0;background:#123c35;z-index:99;align-items:center;justify-content:center;padding:16px">
- <div class="card" style="width:min(380px,92vw)"><h2>স্বাগতম</h2>
-  <p class="note">এই ডিভাইসে প্রথমবার খোলা হয়েছে। আগের ডিভাইসের ডেটা ও লগইন ফিরে পেতে ক্লাউড URL দিন।</p>
-  <label>Apps Script Web App URL (token সহ)</label>
-  <input id="setupUrl" placeholder="https://script.google.com/macros/s/.../exec?token=...">
-  <button class="primary" onclick="setupFromCloud()">ক্লাউড থেকে ডেটা ও লগইন আনুন</button>
-  <button class="secondary primary" onclick="setupFresh()">নতুনভাবে শুরু করুন</button>
-  <p class="note" id="setupMsg"></p>
+<div id="fblogin" style="display:none;position:fixed;inset:0;background:#123c35;z-index:99;align-items:center;justify-content:center;padding:16px">
+ <div class="card" style="width:min(360px,92vw)"><h2>লগইন</h2>
+  <label>ইমেইল</label><input id="fbEmail" type="email" autocomplete="username">
+  <label style="margin-top:8px">পাসওয়ার্ড</label><input id="fbPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')fbLogin()">
+  <button class="primary" onclick="fbLogin()">প্রবেশ</button>
+  <button class="secondary primary" onclick="fbSignup()">নতুন অ্যাকাউন্ট</button>
+  <p class="note" id="fbMsg"></p>
  </div>
 </div>
 <div id="login" style="display:none;position:fixed;inset:0;background:#123c35;z-index:99;align-items:center;justify-content:center;padding:16px">
@@ -110,6 +113,7 @@ textarea{width:100%;min-height:90px;padding:8px;border-radius:8px;border:1px sol
 <section class="view" id="v-dash"></section>
 <section class="view" id="v-mach"></section>
 <section class="view" id="v-prog"></section>
+<section class="view" id="v-plan"></section>
 <section class="view" id="v-yarn"></section>
 <section class="view" id="v-roll"></section>
 <section class="view" id="v-cnt"></section>
@@ -118,6 +122,7 @@ textarea{width:100%;min-height:90px;padding:8px;border-radius:8px;border:1px sol
 <section class="view" id="v-cost"></section>
 <section class="view" id="v-exp"></section>
 
+<div id="pop" onclick="if(event.target.id==='pop')closePop()"></div>
 <script>
 /* ================= constants & calculations ================= */
 const K=1693344.44;
@@ -177,6 +182,7 @@ function normalize(d){
   rolls:Array.isArray(d.rolls)?d.rolls:[],
   settings:{lastBackup:'',syncUrl:'',lastSync:'',minYarnKg:0,sellPerKg:0,overheadPerKg:0,reminderDays:7,users:[],lastNotify:'',...(d.settings||{})},
   programs:Array.isArray(d.programs)?d.programs:[],
+  plans:(d.plans&&typeof d.plans==='object')?{p1:Array.isArray(d.plans.p1)?d.plans.p1:[],p2:Array.isArray(d.plans.p2)?d.plans.p2:[]}:{p1:[],p2:[]},
   achievedLog:Array.isArray(d.achievedLog)?d.achievedLog:[],
   workers:Array.isArray(d.workers)?d.workers:[],
   attendance:Array.isArray(d.attendance)?d.attendance:[]
@@ -206,12 +212,12 @@ function mFab(id){const m=DB.machines.find(x=>x.id===id);return m?FABRICS[m.fabr
 
 /* ================= navigation ================= */
 const TABS=[
- ['dash','ড্যাশবোর্ড'],['mach','মেশিন'],['prog','মেশিন প্রোগ্রাম'],['yarn','সুতা (In/Out)'],
+ ['dash','ড্যাশবোর্ড'],['mach','মেশিন'],['prog','মেশিন প্রোগ্রাম'],['plan','প্রোগ্রাম প্লান'],['yarn','সুতা (In/Out)'],
  ['roll','রোল ও ফেব্রিক'],['cnt','কাউন্টার'],['wrk','শ্রমিক ও হাজিরা'],['trend','ট্রেন্ড'],['cost','খরচ ও লাভ'],['exp','এক্সপোর্ট ও ব্যাকআপ']
 ];
 let CUR='dash';
 const UI={dash:todayStr(),hour:todayStr(),roll:{from:'',to:''},exp:todayStr()};
-const RENDER={dash:renderDash,mach:renderMach,prog:renderProg,yarn:renderYarn,roll:renderRoll,cnt:renderCounter,wrk:renderWrk,trend:renderTrend,cost:renderCost,exp:renderExport};
+const RENDER={dash:renderDash,mach:renderMach,prog:renderProg,plan:renderPlan,yarn:renderYarn,roll:renderRoll,cnt:renderCounter,wrk:renderWrk,trend:renderTrend,cost:renderCost,exp:renderExport};
 
 function buildNav(){
  const ok=allowedTabs();
@@ -266,7 +272,7 @@ function renderDash(){
   ['সুতা OUT',fmt(s.yOut)+' KG'],
   ['সুতা স্টক',fmt(s.stock)+' KG',s.stock<0?'bad':'']
  ];
- document.getElementById('v-dash').innerHTML=`${backupBanner()}${lowStockBanner()}
+ document.getElementById('v-dash').innerHTML=`${backupBanner()}${lowStockBanner()}${progWarnBanner()}
   <div class="card row"><div><label>তারিখ</label><input type="date" value="${UI.dash}" onchange="UI.dash=this.value;renderDash()"></div></div>
   <div class="cards">${cards.map(([l,v,c])=>`<div class="stat ${c||''}"><small>${l}</small><strong>${v}</strong></div>`).join('')}</div>
   <h3>মেশিন অনুযায়ী (${d})</h3>
@@ -316,7 +322,11 @@ function setFabric(i,key){
  if(PRESET[key])Object.assign(DB.machines[i],PRESET[key]);
  save();buildCards();
 }
-function update(i,k,v){DB.machines[i][k]=v;save();refresh()}
+function update(i,k,v){
+ DB.machines[i][k]=v;
+ if(k==='count'){const mid=DB.machines[i].id;DB.programs.forEach(p=>{if(p.machineId===mid&&p.status==='active')p.count=num(v)})}
+ save();refresh();
+}
 function updAch(i,v){DB.machines[i].achieved=v;save();refreshReport()}
 function addMachine(){
  const last=DB.machines[DB.machines.length-1]||{...MDEF};
@@ -514,6 +524,7 @@ function addRoll(){
   DB.yarn.push({id:uid(),date,type:'out',name:String(p.count),lot:p.lot,brand:p.brand,party:mName(machineId),kg:w,price:0,note:'Auto: রোল '+rollNo+' ('+mName(machineId)+')',auto:true,progId:p.id,rollId:r.id});
   const bal=stockFor(p.count,p.lot,p.brand);
   if(bal<0)alert('⚠️ সুতার স্টক মাইনাস হয়েছে ('+fmt(bal)+' KG)। সুতা ট্যাবে IN এন্ট্রি দিন।');
+  advanceQueues(machineId);
  }
  save();renderRoll();
 }
@@ -641,14 +652,7 @@ function renderExport(){
    <textarea id="bkText" placeholder="ব্যাকআপ JSON এখানে পেস্ট করুন"></textarea>
    <button class="secondary primary" onclick="restorePaste()">পেস্ট করা ডেটা দিয়ে পুনরুদ্ধার</button>
   </div>
-  <div class="card">
-   <h3>ক্লাউড সিঙ্ক (Google Drive)</h3>
-   <label>Apps Script Web App URL (token সহ)</label>
-   <input value="${esc(DB.settings.syncUrl)}" onchange="DB.settings.syncUrl=this.value.trim();save();renderExport()">
-   <div class="row" style="margin-top:8px"><button class="primary" onclick="syncPush()">এখন ক্লাউডে সেভ</button><button class="secondary primary" onclick="syncPull()">ক্লাউড থেকে আনুন</button></div>
-   <p id="syncMsg" class="note">${DB.settings.lastSync?'সর্বশেষ সেভ: '+new Date(DB.settings.lastSync).toLocaleString():'এখনও সেভ হয়নি'}</p>
-   <p class="note">URL দিলে ডেটা বদলালে ৪ সেকেন্ড পর স্বয়ংক্রিয়ভাবে সেভ হবে। সেটআপ README-তে আছে। PIN ক্লাউডে পাঠানো হয় না।</p>
-  </div>
+  ${fbCard()}
   <div class="card">
    <h3>ব্যবহারকারী ও ভূমিকা (লগইন)</h3>
    ${canManage?`
@@ -744,54 +748,165 @@ function lowStockBanner(){
 function printPage(){window.print()}
 
 /* ================= Google Drive sync ================= */
-let syncTimer=null;
-function scheduleSync(){if(!DB.settings.syncUrl)return;clearTimeout(syncTimer);syncTimer=setTimeout(syncPush,4000)}
-function setSyncMsg(t){const e=document.getElementById('syncMsg');if(e)e.textContent=t}
-function cloudPayload(){return {...DB,settings:{...DB.settings,syncUrl:'',lastSync:'',lastNotify:''}}}
-async function syncPush(){
- const url=DB.settings.syncUrl;if(!url)return;
- setSyncMsg('ক্লাউডে সেভ হচ্ছে…');
- try{
-  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'save',data:cloudPayload()})});
-  const j=await r.json();if(!j.ok)throw new Error(j.error||'অজানা ত্রুটি');
-  DB.settings.lastSync=j.time;saveLocal();setSyncMsg('সর্বশেষ সেভ: '+new Date(j.time).toLocaleString());
- }catch(e){setSyncMsg('সেভ ব্যর্থ: '+e.message+' (ইন্টারনেট ও URL চেক করুন)')}
+/* ================= cloud: Firebase Auth + Realtime Database ================= */
+// Firebase Console → Project settings → Your apps → Web app এর config এখানে বসান।
+// যতক্ষণ null থাকবে, অ্যাপ স্থানীয়ভাবে (PIN লগইন) চলবে।
+const FIREBASE_CONFIG = null;
+const FB_VER='10.12.2';
+const FB_DATA_KEYS=['machines','hours','counter','rolls','yarn','programs','plans','workers','attendance','achievedLog','settings'];
+const ROLE_KEYS=['owner','dgm','agm','manager','incharge','supervisor','qc','accountant'];
+const FB_WRITE={
+ machines:['owner','dgm','agm','manager','supervisor'],
+ hours:['owner','dgm','agm','manager'],
+ counter:['owner','dgm','agm','manager'],
+ rolls:['owner','dgm','agm','manager','supervisor','qc'],
+ achievedLog:['owner','dgm','agm','manager','supervisor','qc'],
+ yarn:['owner','dgm','agm','manager','incharge','accountant','supervisor','qc'],
+ programs:['owner','dgm','agm','manager','supervisor'],
+ plans:['owner','dgm','agm','manager'],
+ workers:['owner','dgm','agm','manager','supervisor'],
+ attendance:['owner','dgm','agm','manager','supervisor'],
+ settings:['owner','dgm','agm','manager']
+};
+let FB=null,fbWriteTimer=null;
+function scheduleSync(){if(FB&&FB.ready){clearTimeout(fbWriteTimer);fbWriteTimer=setTimeout(fbWriteAll,600)}}
+function fromFB(raw){if(raw===null||raw===undefined)return null;if(Array.isArray(raw))return raw;if(typeof raw==='object')return Object.values(raw);return raw}
+function fbMsg(t){const e=document.getElementById('fbMsg');if(e)e.textContent=t}
+function showFbLogin(show){const b=document.getElementById('fblogin');if(b)b.style.display=show?'flex':'none'}
+async function fbInit(){
+ const base='https://www.gstatic.com/firebasejs/'+FB_VER+'/';
+ const [appM,authM,dbM]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-database.js')]);
+ const app=appM.initializeApp(FIREBASE_CONFIG);
+ FB={A:authM,D:dbM,app,auth:authM.getAuth(app),db:dbM.getDatabase(app),user:null,role:null,roleOff:null,dataOff:[],got:new Set(),ready:false,anyCloud:false,pendingSignup:false};
+ authM.onAuthStateChanged(FB.auth,u=>fbOnUser(u));
 }
-async function cloudLoad(url){
- const u=new URL(url);u.searchParams.set('action','load');
- const r=await fetch(u.toString());const j=await r.json();
- if(!j.ok||!j.data||!Array.isArray(j.data.machines))throw new Error('ক্লাউডে ডেটা নেই বা ফরম্যাট ভুল');
- return j.data;
+function fbOnUser(user){
+ FB.user=user;
+ if(FB.roleOff){FB.roleOff();FB.roleOff=null}
+ if(!user){FB.role=null;stopData();CURU=null;showFbLogin(true);return}
+ FB.roleOff=FB.D.onValue(FB.D.ref(FB.db,'roles/'+user.uid),snap=>{
+  const r=snap.val();
+  if(!r){if(FB.pendingSignup)return;fbMsg('এই অ্যাকাউন্টের ভূমিকা দেওয়া হয়নি। মালিককে আপনার UID দিন।');FB.A.signOut(FB.auth);return}
+  FB.role=r;enterCloudApp();
+ });
 }
-function applyCloud(data,url){DB=normalize(data);DB.settings.syncUrl=url;saveLocal()}
-async function syncPull(){
- const url=DB.settings.syncUrl;if(!url)return;
- setSyncMsg('ক্লাউড থেকে আনা হচ্ছে…');
- try{
-  const data=await cloudLoad(url);
-  if(!confirm('ক্লাউডের ডেটা ও লগইন দিয়ে এই ডিভাইসের ডেটা বদলে যাবে। চালিয়ে যাবেন?'))return;
-  applyCloud(data,url);
-  document.getElementById('hours').value=DB.hours;
-  if(checkLogin())showTab(CUR);
- }catch(e){setSyncMsg('আনা ব্যর্থ: '+e.message)}
+function enterCloudApp(){
+ CURU={name:FB.user.email||FB.user.uid,role:FB.role};
+ showFbLogin(false);
+ const lb=document.getElementById('logoutBtn');if(lb)lb.style.display='inline-block';
+ startData();
+ showTab(allowedTabs()[0]||'dash');
 }
-async function setupFromCloud(){
- const url=document.getElementById('setupUrl').value.trim();
- const msg=document.getElementById('setupMsg');
- if(!url){msg.textContent='URL দিন';return}
- msg.textContent='ক্লাউড থেকে আনা হচ্ছে…';
- try{
-  const data=await cloudLoad(url);
-  applyCloud(data,url);
-  document.getElementById('hours').value=DB.hours;
-  if(checkLogin())startApp();
- }catch(e){msg.textContent='ব্যর্থ: '+e.message+' (URL ও ইন্টারনেট চেক করুন)'}
+function startData(){
+ if(FB.dataOff.length)return;
+ FB_DATA_KEYS.forEach(k=>FB.dataOff.push(FB.D.onValue(FB.D.ref(FB.db,'kpms/'+k),snap=>onRemote(k,snap.val()))));
 }
-function setupFresh(){
+function stopData(){FB.dataOff.forEach(f=>f());FB.dataOff=[];FB.ready=false;FB.got=new Set();FB.anyCloud=false}
+function focusedInput(){const a=document.activeElement;return !!a&&(a.tagName==='INPUT'||a.tagName==='SELECT'||a.tagName==='TEXTAREA')}
+function onRemote(k,raw){
+ const cur=k==='settings'?DB.settings:DB[k];
+ const before=JSON.stringify(cur);
+ const v=fromFB(raw);
+ if(raw!==null&&raw!==undefined)FB.anyCloud=true;
+ if(v!==null){
+  if(k==='settings')DB.settings={...DB.settings,...v};
+  else if(k==='counter')DB.counter={...CDEF,...v};
+  else DB[k]=v;
+ }else if(FB.ready){
+  if(k==='hours')DB.hours='8';
+  else if(k==='counter')DB.counter={...CDEF};
+  else if(k!=='settings')DB[k]=[];
+ }
+ FB.got.add(k);
+ if(!FB.ready&&FB.got.size===FB_DATA_KEYS.length){
+  FB.ready=true;
+  if(!FB.anyCloud)fbWriteAll();          // ক্লাউড খালি থাকলে এই ডিভাইসের ডেটা প্রথমবার তুলুন
+ }
  saveLocal();
- if(checkLogin())startApp();
+ const after=JSON.stringify(k==='settings'?DB.settings:DB[k]);
+ if(FB.ready&&after!==before&&!focusedInput())showTab(CUR);
+}
+function canWrite(k){return !!FB&&!!FB.role&&(FB_WRITE[k]||[]).includes(FB.role)}
+function fbWriteAll(){
+ if(!FB||!FB.ready||!FB.user)return;
+ FB_DATA_KEYS.forEach(k=>{
+  if(!canWrite(k))return;
+  let val=k==='settings'?{...DB.settings}:DB[k];
+  if(k==='settings'){delete val.users;delete val.syncUrl;delete val.lastNotify;delete val.lastSync}
+  val=JSON.parse(JSON.stringify(val===undefined?null:val));
+  FB.D.set(FB.D.ref(FB.db,'kpms/'+k),val).catch(e=>console.warn('sync '+k+': '+e.message));
+ });
+}
+async function fbLogin(){
+ const em=document.getElementById('fbEmail').value.trim(),pw=document.getElementById('fbPass').value;
+ if(!em||!pw){fbMsg('ইমেইল ও পাসওয়ার্ড দিন');return}
+ try{await FB.A.signInWithEmailAndPassword(FB.auth,em,pw)}catch(e){fbMsg('লগইন ব্যর্থ: '+e.message)}
+}
+async function fbSignup(){
+ const em=document.getElementById('fbEmail').value.trim(),pw=document.getElementById('fbPass').value;
+ if(!em||!pw){fbMsg('ইমেইল ও পাসওয়ার্ড দিন');return}
+ if(pw.length<6){fbMsg('পাসওয়ার্ড কমপক্ষে ৬ অক্ষর হতে হবে');return}
+ FB.pendingSignup=true;
+ try{
+  const cred=await FB.A.createUserWithEmailAndPassword(FB.auth,em,pw);
+  const rs=await FB.D.get(FB.D.ref(FB.db,'roles'));
+  if(!rs.exists()){
+   await FB.D.set(FB.D.ref(FB.db,'roles/'+cred.user.uid),'owner');
+   FB.pendingSignup=false;fbMsg('প্রথম ব্যবহারকারী হিসেবে আপনি মালিক হয়েছেন।');
+  }else{
+   FB.pendingSignup=false;
+   fbMsg('অ্যাকাউন্ট তৈরি হয়েছে। মালিককে এই UID দিন: '+cred.user.uid+' — ভূমিকা পেলে লগইন করুন।');
+   await FB.A.signOut(FB.auth);
+  }
+ }catch(e){FB.pendingSignup=false;fbMsg('ব্যর্থ: '+e.message)}
+}
+function fbLogout(){if(FB&&FB.auth)return FB.A.signOut(FB.auth)}
+async function fbSetRole(){
+ const uid=document.getElementById('rUid').value.trim(),role=document.getElementById('rRole').value;
+ if(!uid){alert('ব্যবহারকারীর UID দিন');return}
+ try{await FB.D.set(FB.D.ref(FB.db,'roles/'+uid),role);alert('ভূমিকা সেভ হয়েছে')}catch(e){alert('ব্যর্থ: '+e.message)}
+}
+function fbCard(){
+ if(!FIREBASE_CONFIG)return `<div class="card"><h3>ক্লাউড (Firebase)</h3><p class="note">Firebase এখনও বসানো হয়নি। FIREBASE_CONFIG-এ আপনার config বসালে রিয়েল-টাইম সিঙ্ক ও ইমেইল লগইন চালু হবে।</p></div>`;
+ const owner=FB&&FB.role==='owner';
+ const uid=FB&&FB.user?FB.user.uid:'—';
+ return `<div class="card"><h3>ক্লাউড সিঙ্ক ও ভূমিকা (Firebase)</h3>
+  <p class="note">সংযোগ: ${FB&&FB.ready?'রিয়েল-টাইম সক্রিয়':'অপেক্ষা'} · আপনার ভূমিকা: ${esc(FB&&FB.role?roleName(FB.role):'—')} · আপনার UID: <b>${esc(uid)}</b></p>
+  ${owner?`<div class="form"><div><label>ব্যবহারকারীর UID</label><input id="rUid"></div><div><label>ভূমিকা</label><select id="rRole">${ROLE_KEYS.map(r=>`<option value="${r}">${roleName(r)}</option>`).join('')}</select></div><div><button class="primary" style="margin:0" onclick="fbSetRole()">ভূমিকা দিন</button></div></div>`:'<p class="note">ভূমিকা বদলানো শুধু মালিক করতে পারবেন।</p>'}
+  <button class="secondary" onclick="logout()">লগআউট</button></div>`;
 }
 
+/* ================= auth (local PIN mode) & boot ================= */
+function checkLogin(){
+ const users=DB.settings.users||[];
+ const box=document.getElementById('login');
+ if(!users.length){CURU=null;box.style.display='none';return true}
+ document.getElementById('lUser').innerHTML=users.map((u,i)=>`<option value="${i}">${esc(u.name)} (${roleName(u.role)})</option>`).join('');
+ box.style.display='flex';
+ return false;
+}
+function doLogin(){
+ const u=(DB.settings.users||[])[Number(document.getElementById('lUser').value)];
+ if(!u||String(u.pin)!==document.getElementById('lPin').value){document.getElementById('lErr').textContent='PIN ভুল';return}
+ CURU=u;document.getElementById('lPin').value='';document.getElementById('lErr').textContent='';
+ document.getElementById('login').style.display='none';startApp();
+}
+function logout(){
+ if(FB&&FB.user){fbLogout();return}
+ CURU=null;if(checkLogin())startApp();
+}
+function startApp(){
+ const b=document.getElementById('logoutBtn');if(b)b.style.display=(DB.settings.users||[]).length?'inline-block':'none';
+ showTab(allowedTabs()[0]||'dash');
+ maybeNotify();
+}
+function bootApp(){
+ if(FIREBASE_CONFIG){
+  document.getElementById('login').style.display='none';
+  showFbLogin(true);
+  fbInit().catch(e=>{showFbLogin(true);fbMsg('ক্লাউড চালু করা যায়নি: '+e.message+' (ইন্টারনেট ও config চেক করুন)')});
+ }else if(checkLogin())startApp();
+}
 /* ================= QR & roll scan ================= */
 function qrImg(code,s){s=s||48;return `<img alt="QR" src="https://api.qrserver.com/v1/create-qr-code/?size=${s*2}x${s*2}&data=${encodeURIComponent(code)}" width="${s}" height="${s}" loading="lazy" onerror="this.style.display='none'">`}
 async function startScan(){
@@ -982,49 +1097,154 @@ function stockFor(c,l,b){
  const k=[String(c).trim(),String(l||'').trim(),String(b||'').trim()].join('|').toLowerCase();
  return DB.yarn.reduce((s,x)=>yKeyOf(x)===k?s+(x.type==='in'?num(x.kg):-num(x.kg)):s,0);
 }
+function fabOf(mid){const m=DB.machines.find(x=>x.id===mid);return m?FABRICS[m.fabric].label:'—'}
+const PROG_COLORS=['#e3f5ec','#fff1d6','#e4ecfb','#fbe3f0','#eee6fb','#e0f3f6'];
+function machineColor(mid){const i=DB.machines.findIndex(m=>m.id===mid);return PROG_COLORS[(i<0?0:i)%PROG_COLORS.length]}
+const STATUS_TXT={active:'সক্রিয়',queued:'সারিতে',finished:'শেষ',cancelled:'বাতিল'};
+function progUsed(p){return DB.yarn.filter(x=>x.auto&&x.progId===p.id).reduce((s,x)=>s+num(x.kg),0)}
+function progLow(p){
+ if(p.status!=='active')return false;
+ const stock=stockFor(p.count,p.lot,p.brand);
+ const rem=num(p.planned)>0?num(p.planned)-progUsed(p):0;
+ return stock<Math.max(num(DB.settings.minYarnKg),rem);
+}
+function progWarnBanner(){
+ const low=DB.programs.filter(progLow);
+ if(!low.length)return '';
+ return `<div class="banner" style="background:#fde2df;color:#8a1f17">🔴 সুতা কম আছে (প্রোগ্রাম): ${low.map(p=>esc(mName(p.machineId))+' ('+esc(p.count)+'/'+esc(p.lot)+'/'+esc(p.brand)+', স্টক '+fmt(stockFor(p.count,p.lot,p.brand))+' KG)').join(', ')}</div>`;
+}
 function renderProg(){
- const mopts=DB.machines.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('');
- const order={active:0,finished:1,cancelled:2};
- const rows=DB.programs.slice().sort((a,b)=>order[a.status]-order[b.status]||String(b.id).localeCompare(String(a.id))).map(p=>{
-  const used=DB.yarn.filter(x=>x.auto&&x.progId===p.id).reduce((s,x)=>s+num(x.kg),0);
+ UI.progQ=UI.progQ||'';
+ const q=String(UI.progQ).trim().toLowerCase();
+ const order={active:0,queued:1,finished:2,cancelled:3};
+ const list=DB.programs.slice().sort((a,b)=>order[a.status]-order[b.status]||String(b.id).localeCompare(String(a.id)))
+  .filter(p=>!q||mName(p.machineId).toLowerCase().includes(q));
+ const rows=list.map(p=>{
+  const used=progUsed(p);
   const st=stockFor(p.count,p.lot,p.brand);
   const rem=num(p.planned)>0?num(p.planned)-used:null;
+  const pctUsed=num(p.planned)>0?Math.min(100,used/num(p.planned)*100):0;
   const acts=p.status==='active'
    ?`<button class="secondary" onclick="setProgStatus('${p.id}','finished')">শেষ</button> <button class="danger" onclick="setProgStatus('${p.id}','cancelled')">বাতিল</button>`
+   :p.status==='queued'
+   ?`<button class="secondary" onclick="setProgStatus('${p.id}','active')">এখনই সক্রিয়</button> <button class="danger" onclick="setProgStatus('${p.id}','cancelled')">বাতিল</button>`
    :`<button class="secondary" onclick="setProgStatus('${p.id}','active')">সক্রিয় করুন</button>`;
-  return `<tr><td>${esc(mName(p.machineId))}</td><td>${esc(p.count)}</td><td>${esc(p.lot)}</td><td>${esc(p.brand)}</td><td class="num">${fmt(p.planned)}</td><td class="num">${fmt(used)}</td><td class="num">${rem===null?'—':fmt(rem)}</td><td class="num ${st<0?'neg':''}"><b>${fmt(st)}</b></td><td>${p.status==='active'?'সক্রিয়':p.status==='finished'?'শেষ':'বাতিল'}</td><td>${acts} <button class="danger" onclick="delProg('${p.id}')">মুছুন</button></td></tr>`;
+  const bg=progLow(p)?'#fde2df':machineColor(p.machineId);
+  const bar=num(p.planned)>0?`<div class="bar"><i style="width:${pctUsed.toFixed(1)}%"></i></div><small>${pctUsed.toFixed(1)}% ব্যবহৃত</small>`:'<small>Planned নেই</small>';
+  return `<tr style="background:${bg}"><td>${esc(mName(p.machineId))}</td><td>${esc(fabOf(p.machineId))}</td><td>${esc(p.count)}</td><td>${esc(p.lot)}</td><td>${esc(p.brand)}</td><td>${esc(p.order||'')}</td><td>${esc(p.buyer||'')}</td><td class="num">${fmt(p.planned)}</td><td class="num">${fmt(used)}</td><td class="num">${rem===null?'—':fmt(rem)}</td><td class="num ${st<0?'neg':''}"><b>${fmt(st)}</b></td><td>${STATUS_TXT[p.status]||p.status}</td><td>${acts} <button class="danger" onclick="delProg('${p.id}')">মুছুন</button></td><td style="min-width:140px">${bar}</td></tr>`;
  }).join('');
  document.getElementById('v-prog').innerHTML=`
-  <div class="card">
-   <h3>নতুন মেশিন প্রোগ্রাম (সুতা বরাদ্দ)</h3>
-   <div class="form">
-    <div><label>মেশিন নম্বর</label><select id="pM">${mopts}</select></div>
-    <div><label>সুতার কাউন্ট</label><input id="pC" type="number" step="any"></div>
-    <div><label>Lot</label><input id="pL"></div>
-    <div><label>Brand</label><input id="pB"></div>
-    <div><label>Planned KG (ঐচ্ছিক)</label><input id="pP" type="number" step="any"></div>
-    <div><button class="primary" style="margin:0" onclick="saveProg()">প্রোগ্রাম সেভ</button></div>
-   </div>
-   <p class="note">একটি মেশিনে একটিই সক্রিয় প্রোগ্রাম থাকে। নতুন প্রোগ্রাম দিলে আগেরটি “শেষ” হয়। এরপর ওই মেশিনে রোল ইনপুট দিলে রোল ও ফেব্রিক ট্যাবে ওই মেশিনের রোল ইনপুট দিলে রোলের ওজন অনুযায়ী একই কাউন্ট+Lot+Brand-এর সুতা স্বয়ংক্রিয়ভাবে সুতা ট্যাব থেকে মাইনাস হবে। রোল মুছলে কাটা সুতাও ফিরে আসবে।</p>
+  ${progWarnBanner()}
+  <div class="card row">
+   <button class="primary" onclick="openProgPopup()">＋ প্রোগ্রাম যোগ করুন</button>
+   <button class="secondary" onclick="exportProgXls()">Excel এক্সপোর্ট</button>
+  </div>
+  <div class="card row">
+   <div><label>মেশিন নম্বর দিয়ে খুঁজুন (শুধু ওই মেশিনের প্রোগ্রাম দেখাবে)</label><input value="${esc(UI.progQ)}" placeholder="যেমন: 01 বা Machine 02" onchange="UI.progQ=this.value;renderProg()"></div>
+   <div><label>&nbsp;</label><button class="secondary" onclick="UI.progQ='';renderProg()">সব দেখান</button></div>
   </div>
   <h3>প্রোগ্রাম তালিকা ও সুতার হিসাব</h3>
   <div class="tw"><table>
-   <tr><th>মেশিন</th><th>কাউন্ট</th><th>Lot</th><th>Brand</th><th class="num">Planned KG</th><th class="num">সুতা ব্যবহার (KG)</th><th class="num">বাকি Planned</th><th class="num">সুতার স্টক</th><th>অবস্থা</th><th></th></tr>
-   ${rows||'<tr><td colspan="10">কোনো প্রোগ্রাম নেই</td></tr>'}
-  </table></div>`;
+   <tr><th>মেশিন</th><th>ফেব্রিক</th><th>কাউন্ট</th><th>Lot</th><th>Brand</th><th>ORDER</th><th>BUYER</th><th class="num">Planned KG</th><th class="num">সুতা ব্যবহার (KG)</th><th class="num">বাকি Planned</th><th class="num">সুতার স্টক</th><th>অবস্থা</th><th></th><th>ব্যবহারের বার</th></tr>
+   ${rows||'<tr><td colspan="14">কোনো প্রোগ্রাম নেই</td></tr>'}
+  </table></div>
+  <p class="note">লাল সারি = সুতার স্টক বাকি Planned (বা সীমা) থেকে কম। “সারিতে” প্রোগ্রাম চালু প্রোগ্রাম শেষ হলে নিজে থেকে সক্রিয় হবে। সুতার কাউন্ট মেশিন ও প্রোগ্রামের মধ্যে যেখানে শেষে বদলানো হবে, সেটিই দুই জায়গায় থাকবে।</p>`;
+}
+function openProgPopup(){
+ const mopts=DB.machines.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('');
+ const ordDl=orderOpts().map(o=>`<option value="${esc(o)}">`).join('');
+ const buyDl=buyerOpts().map(o=>`<option value="${esc(o)}">`).join('');
+ document.getElementById('pop').innerHTML=`<div class="popbox">
+  <h3>নতুন মেশিন প্রোগ্রাম</h3>
+  <div class="form">
+   <div><label>মেশিন নম্বর</label><select id="pM" onchange="pmChange()">${mopts}</select></div>
+   <div><label>ফেব্রিক টাইপ (মেশিন থেকে)</label><input id="pFab" disabled></div>
+   ${selNew('pC','সুতার কাউন্ট (ইনভেন্টরি/প্ল্যান থেকে)',countOpts(),'')}
+   ${selNew('pL','Lot (ইনভেন্টরি/প্ল্যান থেকে)',lotOpts(),'')}
+   ${selNew('pB','Brand (ইনভেন্টরি/প্ল্যান থেকে)',brandOpts(),'')}
+   <div><label>Planned KG (ঐচ্ছিক)</label><input id="pP" type="number" step="any"></div>
+   <div><label>ORDER নম্বর</label><input id="pO" list="pOdl" onchange="planLookup()"><datalist id="pOdl">${ordDl}</datalist></div>
+   <div><label>BUYER (অর্ডার দিলে স্বয়ংক্রিয়)</label><input id="pBy" list="pBdl"><datalist id="pBdl">${buyDl}</datalist></div>
+  </div>
+  <label style="display:block;margin:8px 0"><input type="checkbox" id="pQ" style="width:auto"> পরবর্তী অর্ডার হিসেবে সারিতে রাখুন (চালু প্রোগ্রাম শেষ হলে নিজে চালু হবে)</label>
+  <p class="note" id="pErr">একটি মেশিনে একটিই সক্রিয় প্রোগ্রাম থাকে। সুতার কাউন্ট, Lot ও Brand তালিকা থেকে বাছুন; না থাকলে “নতুন লিখুন” ঘরে লিখুন।</p>
+  <div class="row"><button class="primary" onclick="saveProg()">প্রোগ্রাম সেভ</button><button class="secondary" onclick="closePop()">বাতিল</button></div>
+ </div>`;
+ document.getElementById('pop').style.display='flex';
+ pmChange();
+}
+function exportProgXls(){
+ const hdr=['মেশিন','ফেব্রিক','কাউন্ট','Lot','Brand','ORDER','BUYER','Planned KG','সুতা ব্যবহার (KG)','সুতার স্টক','অবস্থা'];
+ const rows=[hdr].concat(DB.programs.map(p=>{
+  const used=DB.yarn.filter(x=>x.auto&&x.progId===p.id).reduce((s,x)=>s+num(x.kg),0);
+  return [mName(p.machineId),fabOf(p.machineId),p.count,p.lot,p.brand,p.order||'',p.buyer||'',num(p.planned),+fmt(used),+fmt(stockFor(p.count,p.lot,p.brand)),p.status==='active'?'সক্রিয়':p.status==='finished'?'শেষ':'বাতিল'];
+ }));
+ download(`programs-${todayStr()}.xls`,'application/vnd.ms-excel',xlsText([{name:'Programs',rows}]));
+}
+function setSel(id,val){
+ const sel=document.getElementById(id);if(!sel||val===undefined||val===null||val==='')return;
+ const v=String(val);
+ if(![...sel.options].some(o=>o.value===v)){const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o)}
+ sel.value=v;
+}
+function pmChange(){
+ const mid=document.getElementById('pM').value;
+ const m=DB.machines.find(x=>x.id===mid);
+ document.getElementById('pFab').value=m?FABRICS[m.fabric].label:'—';
+ if(m&&num(m.count)>0)setSel('pC',m.count);
+}
+function planAll(){return [...DB.plans.p1,...DB.plans.p2]}
+function planLookup(){
+ const o=document.getElementById('pO').value.trim().toLowerCase();
+ const b=document.getElementById('pBy').value.trim().toLowerCase();
+ if(!o)return;
+ const r=planAll().find(x=>String(x.order||'').trim().toLowerCase()===o&&(!b||String(x.buyer||'').trim().toLowerCase()===b))
+   ||planAll().find(x=>String(x.order||'').trim().toLowerCase()===o);
+ const note=document.getElementById('pErr');
+ if(!r){if(note)note.textContent='এই ORDER প্রোগ্রাম প্ল্যানে নেই';return}
+ setSel('pC',r.count);setSel('pL',r.lot);setSel('pB',r.brand);
+ document.getElementById('pP').value=r.orderQt||'';
+ document.getElementById('pBy').value=r.buyer||'';
+ if(note)note.textContent='ORDER পাওয়া গেছে: বায়ার, কাউন্ট, Lot, Brand ও Planned KG বসানো হয়েছে।';
 }
 function saveProg(){
- const mid=document.getElementById('pM').value,c=num(document.getElementById('pC').value);
- if(!mid){alert('মেশিন নির্বাচন করুন');return}
- if(c<=0){alert('সুতার কাউন্ট দিন');return}
- DB.programs.forEach(p=>{if(p.machineId===mid&&p.status==='active')p.status='finished'});
- DB.programs.push({id:uid(),machineId:mid,count:c,lot:document.getElementById('pL').value.trim(),brand:document.getElementById('pB').value.trim(),planned:num(document.getElementById('pP').value),status:'active',created:todayStr()});
- save();renderProg();
+ const mid=document.getElementById('pM').value;
+ const c=num(getSel('pC')),lot=getSel('pL'),brand=getSel('pB');
+ const errs=[];
+ if(!mid)errs.push('মেশিন বাছুন');
+ if(!(c>0))errs.push('সুতার কাউন্ট বাছুন');
+ if(!lot)errs.push('Lot বাছুন বা লিখুন');
+ if(!brand)errs.push('Brand বাছুন বা লিখুন');
+ if(num(document.getElementById('pP').value)<0)errs.push('Planned KG ঋণাত্মক হতে পারে না');
+ if(errs.length){const e=document.getElementById('pErr');if(e)e.innerHTML=errs.map(x=>'• '+esc(x)).join('<br>');return}
+ const o=document.getElementById('pO').value.trim(),by=document.getElementById('pBy').value.trim();
+ const plan=o?planAll().find(x=>String(x.order||'').trim().toLowerCase()===o.toLowerCase()&&(!by||String(x.buyer||'').trim().toLowerCase()===by.toLowerCase())):null;
+ const hasActive=DB.programs.some(p=>p.machineId===mid&&p.status==='active');
+ const wantQueue=!!(document.getElementById('pQ')&&document.getElementById('pQ').checked);
+ const status=(wantQueue&&hasActive)?'queued':'active';
+ if(status==='active')DB.programs.forEach(p=>{if(p.machineId===mid&&p.status==='active')p.status='finished'});
+ DB.programs.push({id:uid(),machineId:mid,count:c,lot,brand,planned:num(document.getElementById('pP').value),order:o,buyer:by,planId:plan?plan.id:'',status,qAt:status==='queued'?Date.now():0,created:todayStr()});
+ const m=DB.machines.find(x=>x.id===mid);if(m&&status==='active')m.count=c;
+ save();closePop();renderProg();
+}
+function advanceQueues(mid){
+ DB.programs.forEach(p=>{
+  if(p.machineId===mid&&p.status==='active'&&num(p.planned)>0&&progUsed(p)>=num(p.planned))p.status='finished';
+ });
+ if(DB.programs.some(p=>p.machineId===mid&&p.status==='active'))return;
+ const next=DB.programs.filter(p=>p.machineId===mid&&p.status==='queued').sort((a,b)=>(a.qAt||0)-(b.qAt||0))[0];
+ if(next){
+  next.status='active';
+  const m=DB.machines.find(x=>x.id===mid);if(m)m.count=next.count;
+ }
 }
 function setProgStatus(id,st){
  const p=DB.programs.find(q=>q.id===id);if(!p)return;
  if(st==='active')DB.programs.forEach(q=>{if(q.machineId===p.machineId&&q.id!==id&&q.status==='active')q.status='finished'});
- p.status=st;save();renderProg();
+ if(st==='queued')p.qAt=Date.now();
+ p.status=st;
+ advanceQueues(p.machineId);
+ save();renderProg();
 }
 function delProg(id){
  if(!confirm('এই প্রোগ্রাম মুছবেন? (আগে কাটা সুতার হিসাব থাকবে)'))return;
@@ -1065,9 +1285,229 @@ function submitAchieved(){
  alert('সাবমিট হয়েছে ('+d+'): '+count+' টি মেশিন, মোট Achieved '+fmt(total)+' KG');
 }
 
+/* ================= program plan ================= */
+const PLAN_COLS=[['mc','M/C NO'],['md','M/D'],['fd','F/D'],['buyer','BUYER'],['order','ORDER'],['count','COUNT'],['brand','BRAND'],['lot','LOT'],['ft','F/T'],['sl','S/L'],['gsm','GSM'],['colour','COLOUR'],['orderQt','ORDER-QT'],['balance','BALANCE'],['a','A'],['b','B'],['c','C'],['total','TOTAL'],['balance2','BALANCE'],['remarks','REMARKS']];
+const PLAN_DATE=['md','fd'];
+const PLAN_NUM=['sl','gsm','orderQt','balance','a','b','c','total','balance2'];
+const FT_OPTIONS=['Single Jersey','1x1 Rib','2x2 Rib','3T Fleece','Terry'];
+function planSetLabel(set){const x=(DB.settings.planSets||{})[set];return x&&x.label?x.label:(set==='p1'?'প্ল্যান ১':'প্ল্যান ২')}
+function uniqVals(list){return [...new Set(list.map(x=>String(x||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))}
+function countOpts(){return uniqVals([...DB.yarn.map(x=>x.name),...planAll().map(r=>r.count)])}
+function lotOpts(){return uniqVals([...DB.yarn.map(x=>x.lot),...planAll().map(r=>r.lot)])}
+function brandOpts(){return uniqVals([...DB.yarn.map(x=>x.brand),...planAll().map(r=>r.brand)])}
+function buyerOpts(){return uniqVals(planAll().map(r=>r.buyer))}
+function orderOpts(){return uniqVals(planAll().map(r=>r.order))}
+function selNew(id,label,opts,val){
+ const v=String(val||'');
+ const all=[...opts];if(v&&!all.includes(v))all.unshift(v);
+ const options='<option value="">— নির্বাচন করুন —</option>'+all.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('');
+ return `<div><label>${label}</label><select id="${id}">${options}</select><input id="${id}New" placeholder="তালিকায় না থাকলে নতুন লিখুন" style="margin-top:4px"></div>`;
+}
+function getSel(id){
+ const n=document.getElementById(id+'New');const t=n?n.value.trim():'';
+ if(t)return t;
+ const s=document.getElementById(id);return s?(s.value||'').trim():'';
+}
+function labelOf(k){const x=PLAN_COLS.find(c=>c[0]===k);return x?x[1]:k}
+function planFormField(k,label,val){
+ const v=val==null?'':String(val);
+ if(k==='mc')return `<div><label>${label}</label><select id="f_mc"><option value="">— মেশিন বাছুন —</option>${DB.machines.map(m=>`<option ${m.name===v?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div>`;
+ if(k==='buyer')return selNew('f_buyer',label,buyerOpts(),v);
+ if(k==='count')return selNew('f_count',label,countOpts(),v);
+ if(k==='brand')return selNew('f_brand',label,brandOpts(),v);
+ if(k==='lot')return selNew('f_lot',label,lotOpts(),v);
+ if(k==='ft')return `<div><label>${label}</label><select id="f_ft"><option value="">— বাছুন —</option>${FT_OPTIONS.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select></div>`;
+ if(PLAN_DATE.includes(k))return `<div><label>${label}</label><input id="f_${k}" type="date" value="${esc(v)}"></div>`;
+ if(PLAN_NUM.includes(k))return `<div><label>${label}</label><input id="f_${k}" type="number" step="any" value="${esc(v)}"></div>`;
+ return `<div><label>${label}</label><input id="f_${k}" value="${esc(v)}"></div>`;
+}
+function renderPlan(){
+ UI.plan=UI.plan||'p1';
+ const set=UI.plan,q=String(UI.planQ||'').trim().toLowerCase();
+ const gmap={};let gi=0;
+ const colorOf=mc=>{const k=String(mc||'').trim().toLowerCase();if(!k)return'';if(!(k in gmap))gmap[k]=PROG_COLORS[(gi++)%PROG_COLORS.length];return gmap[k]};
+ DB.plans[set].forEach(r=>colorOf(r.mc));
+ const shown=DB.plans[set].map((r,i)=>({r,i})).filter(({r})=>!q||String(r.mc||'').toLowerCase().includes(q));
+ const head=PLAN_COLS.map(([k,l])=>`<th>${l}</th>`).join('');
+ const body=shown.map(({r,i})=>`<tr style="background:${colorOf(r.mc)}">${PLAN_COLS.map(([k])=>`<td>${esc(r[k]||'')}</td>`).join('')}<td style="white-space:nowrap"><button class="secondary" onclick="openPlanPopup('${set}',${i})">বিস্তারিত</button> <button class="secondary" onclick="openPlanForm('${set}',${i})">এডিট</button> <button class="danger" onclick="delPlanRow('${set}',${i})">মুছুন</button></td></tr>`).join('');
+ document.getElementById('v-plan').innerHTML=`
+  <div class="card row">
+   <button class="${set==='p1'?'primary':'secondary'}" onclick="setPlanSet('p1')">${esc(planSetLabel('p1'))}</button>
+   <button class="${set==='p2'?'primary':'secondary'}" onclick="setPlanSet('p2')">${esc(planSetLabel('p2'))}</button>
+   <button class="secondary" onclick="openPlanSetForm('${set}')">এই প্ল্যানের নাম/ধরন বদলান</button>
+  </div>
+  <div class="card row">
+   <button class="primary" onclick="openPlanForm('${set}',null)">＋ নতুন সারি (ফর্ম)</button>
+   <button class="secondary" onclick="exportPlanXls()">Excel এক্সপোর্ট</button>
+   <div><label>Excel/CSV ইমপোর্ট</label><input type="file" accept=".xlsx,.xls,.xml,.csv" onchange="importPlanFile(this)"></div>
+  </div>
+  <div class="card row"><div><label>মেশিন নম্বর দিয়ে খুঁজুন (M/C NO)</label><input value="${esc(UI.planQ||'')}" onchange="UI.planQ=this.value;renderPlan()"></div></div>
+  <div class="tw"><table>
+   <tr>${head}<th></th></tr>
+   ${body||`<tr><td colspan="${PLAN_COLS.length+1}">কোনো প্রোগ্রাম নেই</td></tr>`}
+  </table></div>
+  <p class="note">সারি সরাসরি টেবিলে বদলানো যায় না। “এডিট” বা “নতুন সারি” চাপলে ড্রপডাউন ও ভ্যালিডেশনসহ ফর্ম খুলবে।</p>`;
+}
+function exportPlanXls(){
+ const hdr=PLAN_COLS.map(([,l])=>l);
+ const sheets=['p1','p2'].map((k,i)=>({name:'Plan '+(i+1),rows:[hdr].concat(DB.plans[k].map(r=>PLAN_COLS.map(([key])=>r[key]||'')))}));
+ download(`program-plan-${todayStr()}.xls`,'application/vnd.ms-excel',xlsText(sheets));
+}
+async function inflateRaw(data){
+ const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+ return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function zipEntries(bytes){
+ const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ let eocd=-1;
+ for(let i=bytes.length-22;i>=0;i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}}
+ if(eocd<0)throw new Error('xlsx ফাইলটি সঠিক নয়');
+ const count=dv.getUint16(eocd+10,true),cdOff=dv.getUint32(eocd+16,true);
+ const out={};let p=cdOff;
+ for(let k=0;k<count;k++){
+  if(dv.getUint32(p,true)!==0x02014b50)break;
+  const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nlen=dv.getUint16(p+28,true),elen=dv.getUint16(p+30,true),clen=dv.getUint16(p+32,true),loff=dv.getUint32(p+42,true);
+  const name=new TextDecoder().decode(bytes.subarray(p+46,p+46+nlen));
+  const lnl=dv.getUint16(loff+26,true),lel=dv.getUint16(loff+28,true);
+  const start=loff+30+lnl+lel;
+  const data=bytes.subarray(start,start+csize);
+  out[name]=method===0?data:await inflateRaw(data);
+  p+=46+nlen+elen+clen;
+ }
+ return out;
+}
+function colIndex(ref){const m=/^[A-Z]+/i.exec(ref);if(!m)return 0;let n=0;for(const ch of m[0].toUpperCase())n=n*26+(ch.charCodeAt(0)-64);return n-1}
+async function readXlsxRows(bytes){
+ const e=await zipEntries(bytes);
+ const sheetKey=Object.keys(e).find(k=>/^xl\/worksheets\/sheet1\.xml$/i.test(k))||Object.keys(e).find(k=>/xl\/worksheets\/sheet\d*\.xml$/i.test(k));
+ if(!sheetKey)throw new Error('শিট পাওয়া যায়নি');
+ const dec=new TextDecoder();
+ let shared=[];
+ if(e['xl/sharedStrings.xml']){const d=new DOMParser().parseFromString(dec.decode(e['xl/sharedStrings.xml']),'application/xml');shared=[...d.getElementsByTagName('si')].map(si=>si.textContent)}
+ const doc=new DOMParser().parseFromString(dec.decode(e[sheetKey]),'application/xml');
+ return [...doc.getElementsByTagName('row')].map(row=>{
+  const out=[];
+  [...row.getElementsByTagName('c')].forEach(c=>{
+   const col=colIndex(c.getAttribute('r')||''),t=c.getAttribute('t');
+   let v='';
+   if(t==='s')v=shared[Number(c.getElementsByTagName('v')[0]?.textContent)]||'';
+   else if(t==='inlineStr')v=c.getElementsByTagName('t')[0]?.textContent||'';
+   else v=c.getElementsByTagName('v')[0]?.textContent||'';
+   out[col]=v;
+  });
+  return Array.from(out,x=>x===undefined?'':x);
+ });
+}
+function readSpreadsheetML(text){
+ const doc=new DOMParser().parseFromString(text,'application/xml');
+ const ws=doc.getElementsByTagName('Worksheet')[0];
+ if(!ws)throw new Error('শিট পাওয়া যায়নি');
+ return [...ws.getElementsByTagName('Row')].map(r=>[...r.getElementsByTagName('Cell')].map(c=>c.getElementsByTagName('Data')[0]?.textContent||''));
+}
+function readCsv(text){
+ text=text.replace(/^\uFEFF/,'');
+ const rows=[];let row=[],cell='',q=false;
+ for(let i=0;i<text.length;i++){
+  const ch=text[i];
+  if(q){if(ch==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=ch}
+  else if(ch==='"')q=true;
+  else if(ch===','){row.push(cell);cell=''}
+  else if(ch==='\n'){row.push(cell);rows.push(row);row=[];cell=''}
+  else if(ch!=='\r')cell+=ch;
+ }
+ if(cell||row.length){row.push(cell);rows.push(row)}
+ return rows;
+}
+function importRows(rows){
+ if(!rows.length)throw new Error('ফাইল খালি');
+ const keyByNorm={mcno:'mc',md:'md',fd:'fd',buyer:'buyer',order:'order',count:'count',brand:'brand',lot:'lot',ft:'ft',sl:'sl',gsm:'gsm',colour:'colour',orderqt:'orderQt',a:'a',b:'b',c:'c',total:'total',remarks:'remarks'};
+ let balSeen=0;
+ const colKeys=rows[0].map(h=>{
+  const n=String(h||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(n==='BALANCE'){balSeen++;return balSeen===1?'balance':'balance2'}
+  return keyByNorm[n.toLowerCase()]||null;
+ });
+ if(!colKeys.some(Boolean))throw new Error('হেডার মেলেনি (যেমন M/C NO, ORDER, COUNT)');
+ const set=UI.plan||'p1';let added=0;
+ rows.slice(1).forEach(r=>{
+  const obj={id:uid()};let any=false;
+  colKeys.forEach((k,ci)=>{if(!k)return;const v=String(r[ci]??'').trim();if(v!=='')any=true;obj[k]=v});
+  if(any){DB.plans[set].push(obj);added++}
+ });
+ save();renderPlan();
+ alert(added+' টি সারি ইমপোর্ট হয়েছে ('+(set==='p1'?'প্লান ১':'প্লান ২')+')');
+}
+async function importPlanFile(input){
+ const f=input.files&&input.files[0];if(!f)return;
+ try{
+  const name=f.name.toLowerCase();
+  let rows;
+  if(name.endsWith('.xlsx'))rows=await readXlsxRows(new Uint8Array(await f.arrayBuffer()));
+  else{
+   const text=await f.text();
+   rows=text.trim().startsWith('<')?readSpreadsheetML(text):readCsv(text);
+  }
+  importRows(rows);
+ }catch(e){alert('ইমপোর্ট ব্যর্থ: '+e.message)}
+ input.value='';
+}
+function setPlanSet(s){UI.plan=s;renderPlan()}
+function delPlanRow(set,i){if(!confirm('এই সারি মুছবেন?'))return;DB.plans[set].splice(i,1);save();renderPlan()}
+function openPlanSetForm(set){
+ const cur=(DB.settings.planSets||{})[set]||{};
+ document.getElementById('pop').innerHTML=`<div class="popbox"><h3>প্ল্যান সেটের নাম ও ধরন</h3><div class="form">
+  <div><label>ধরন</label><select id="sType">${['শিফট','সপ্তাহ','মাস'].map(t=>`<option ${cur.type===t?'selected':''}>${t}</option>`).join('')}</select></div>
+  <div><label>সময় / নম্বর</label><input id="sPeriod" value="${esc(cur.period||'')}" placeholder="যেমন: ৫২ বা ১"></div>
+  <div><label>শিফট</label><select id="sShift">${['','সকাল','রাত','A','B'].map(t=>`<option value="${t}" ${cur.shift===t?'selected':''}>${t||'—'}</option>`).join('')}</select></div>
+ </div><p class="note" id="sErr"></p>
+ <div class="row"><button class="primary" onclick="savePlanSet('${set}')">সেভ</button><button class="secondary" onclick="closePop()">বাতিল</button></div></div>`;
+ document.getElementById('pop').style.display='flex';
+}
+function savePlanSet(set){
+ const type=document.getElementById('sType').value,period=document.getElementById('sPeriod').value.trim(),shift=document.getElementById('sShift').value;
+ if(!period){document.getElementById('sErr').textContent='সময় / নম্বর দিন';return}
+ const label=`${type} ${period}${shift?' · '+shift:''}`;
+ DB.settings.planSets={...(DB.settings.planSets||{}),[set]:{type,period,shift,label}};
+ save();closePop();renderPlan();
+}
+function openPlanForm(set,i){
+ const r=i==null?{}:(DB.plans[set][i]||{});
+ const fields=PLAN_COLS.map(([k,l])=>planFormField(k,l,r[k])).join('');
+ document.getElementById('pop').innerHTML=`<div class="popbox"><h3>${i==null?'নতুন প্ল্যান সারি':'প্ল্যান সারি এডিট'}</h3><div class="form">${fields}</div><p class="note" id="fErr"></p><div class="row"><button class="primary" onclick="savePlanForm('${set}',${i==null?'null':i})">সেভ</button><button class="secondary" onclick="closePop()">বাতিল</button></div></div>`;
+ document.getElementById('pop').style.display='flex';
+}
+function savePlanForm(set,idx){
+ const i=idx==null?null:Number(idx);
+ const obj={id:i==null?uid():DB.plans[set][i].id};
+ PLAN_COLS.forEach(([k])=>{
+  if(['buyer','count','brand','lot'].includes(k))obj[k]=getSel('f_'+k);
+  else obj[k]=((document.getElementById('f_'+k)||{}).value||'').trim();
+ });
+ const errs=[];
+ if(!obj.mc)errs.push('M/C NO: মেশিন বাছুন');
+ if(!obj.order)errs.push('ORDER নম্বর দিন');
+ else if(DB.plans[set].some((r,j)=>j!==i&&String(r.order||'').trim().toLowerCase()===obj.order.toLowerCase()))errs.push('এই ORDER নম্বর এই প্ল্যানে আগেই আছে');
+ if(!obj.count)errs.push('COUNT বাছুন');
+ if(!(num(obj.orderQt)>0))errs.push('ORDER-QT ০ এর বেশি হতে হবে');
+ PLAN_NUM.forEach(k=>{if(obj[k]!==''&&isNaN(Number(obj[k])))errs.push(labelOf(k)+' সংখ্যা হতে হবে')});
+ PLAN_DATE.forEach(k=>{if(obj[k]&&!/^\d{4}-\d{2}-\d{2}$/.test(obj[k]))errs.push(labelOf(k)+' তারিখ ঠিক নয়')});
+ if(obj.md&&obj.fd&&obj.fd<obj.md)errs.push('F/D, M/D-এর আগে হতে পারে না');
+ if(errs.length){document.getElementById('fErr').innerHTML=errs.map(e=>'• '+esc(e)).join('<br>');return}
+ if(i==null)DB.plans[set].push(obj);else DB.plans[set][i]=obj;
+ save();closePop();renderPlan();
+}
+function openPlanPopup(set,i){
+ const r=DB.plans[set][i];if(!r)return;
+ const fields=PLAN_COLS.map(([k,l])=>`<div class="pd"><small>${l}</small><b>${esc(r[k]||'—')}</b></div>`).join('');
+ const linked=DB.programs.filter(p=>p.planId===r.id).map(p=>`<div class="pd"><small>প্রোগ্রাম</small><b>${esc(mName(p.machineId))} · ${STATUS_TXT[p.status]||p.status}</b></div>`).join('');
+ document.getElementById('pop').innerHTML=`<div class="popbox"><h3>প্রোগ্রাম ডিটেলস</h3>${fields}${linked?'<h3>এই অর্ডারের মেশিন প্রোগ্রাম</h3>'+linked:''}<button class="primary" onclick="closePop()">বন্ধ করুন</button></div>`;
+ document.getElementById('pop').style.display='flex';
+}
+function closePop(){document.getElementById('pop').style.display='none'}
+
 /* ================= start ================= */
 document.getElementById('hours').value=DB.hours;
-if(checkLogin())startApp();
+bootApp();
 </script>
 </body>
 </html>

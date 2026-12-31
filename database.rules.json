@@ -1,0 +1,57 @@
+{
+  "rules": {
+    "roles": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "(root.child('roles/' + auth.uid).val() === 'owner') || (!root.child('roles').exists() && auth.uid === $uid)",
+        ".validate": "newData.isString() && newData.val().matches(/^(owner|dgm|agm|manager|incharge|supervisor|qc|accountant)$/)"
+      }
+    },
+    "kpms": {
+      "machines": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager' || root.child('roles/' + auth.uid).val() === 'supervisor'"
+      },
+      "hours": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager'"
+      },
+      "counter": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager'"
+      },
+      "rolls": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager' || root.child('roles/' + auth.uid).val() === 'supervisor' || root.child('roles/' + auth.uid).val() === 'qc'"
+      },
+      "achievedLog": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager' || root.child('roles/' + auth.uid).val() === 'supervisor' || root.child('roles/' + auth.uid).val() === 'qc'"
+      },
+      "yarn": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager' || root.child('roles/' + auth.uid).val() === 'incharge' || root.child('roles/' + auth.uid).val() === 'accountant' || root.child('roles/' + auth.uid).val() === 'supervisor' || root.child('roles/' + auth.uid).val() === 'qc'"
+      },
+      "programs": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager' || root.child('roles/' + auth.uid).val() === 'supervisor'"
+      },
+      "plans": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager'"
+      },
+      "workers": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager' || root.child('roles/' + auth.uid).val() === 'supervisor'"
+      },
+      "attendance": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager' || root.child('roles/' + auth.uid).val() === 'supervisor'"
+      },
+      "settings": {
+        ".read": "auth != null && root.child('roles/' + auth.uid).exists()",
+        ".write": "root.child('roles/' + auth.uid).val() === 'owner' || root.child('roles/' + auth.uid).val() === 'dgm' || root.child('roles/' + auth.uid).val() === 'agm' || root.child('roles/' + auth.uid).val() === 'manager'"
+      }
+    }
+  }
+}
